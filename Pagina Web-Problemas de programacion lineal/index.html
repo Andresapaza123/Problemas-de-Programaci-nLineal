@@ -1,0 +1,2202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calculadora y Solvador de Programación Lineal | LinearFlow</title>
+  <meta name="description" content="Solvador interactivo de Programación Lineal con Método Simplex de Dos Fases, Método Gráfico 2D, análisis paso a paso y compartición por URL.">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              200: '#c7d2fe',
+              300: '#a5b4fc',
+              400: '#818cf8',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+              800: '#3730a3',
+              900: '#312e81',
+              950: '#1e1b4b',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Menlo', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- React 18 & ReactDOM 18 -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+
+  <!-- Babel Standalone for JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    .math-font {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(0, 0, 0, 0.05);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(99, 102, 241, 0.3);
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(99, 102, 241, 0.6);
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      50% { transform: scale(1.3); opacity: 0.2; }
+      100% { transform: scale(0.95); opacity: 0.8; }
+    }
+    .animate-pulse-ring {
+      animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen antialiased selection:bg-brand-500 selection:text-white">
+  <div id="root"></div>
+
+  <!-- Main Application Script -->
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+    // ==========================================
+    // 1. CLASE FRACTION (Aritmética Exacta)
+    // ==========================================
+    class Fraction {
+      constructor(n, d = 1) {
+        if (d === 0) {
+          this.n = n >= 0 ? Infinity : -Infinity;
+          this.d = 1;
+          return;
+        }
+        if (d < 0) { n = -n; d = -d; }
+        const g = Fraction.gcd(Math.abs(Math.round(n)), Math.abs(Math.round(d)));
+        this.n = Math.round(n) / (g || 1);
+        this.d = Math.round(d) / (g || 1);
+      }
+
+      static gcd(a, b) {
+        return b === 0 ? a : Fraction.gcd(b, a % b);
+      }
+
+      static from(val) {
+        if (val instanceof Fraction) return val;
+        if (val === null || val === undefined || isNaN(val)) return new Fraction(0, 1);
+        if (!isFinite(val)) return new Fraction(val >= 0 ? 1 : -1, 0);
+        if (Number.isInteger(val)) return new Fraction(val, 1);
+
+        // Continued fraction algorithm for high precision fraction conversion
+        let m00 = 1, m01 = 0, m10 = 0, m11 = 1;
+        let x = val;
+        const sign = x < 0 ? -1 : 1;
+        x = Math.abs(x);
+        let a = Math.floor(x);
+        let rem = x - a;
+        let count = 0;
+
+        while (count < 16 && rem > 1e-9) {
+          const next_m00 = a * m00 + m01;
+          const next_m10 = a * m10 + m11;
+          if (next_m10 > 100000) break;
+          m01 = m00; m00 = next_m00;
+          m11 = m10; m10 = next_m10;
+          x = 1 / rem;
+          a = Math.floor(x);
+          rem = x - a;
+          count++;
+        }
+        const final_n = (a * m00 + m01) * sign;
+        const final_d = a * m10 + m11;
+        return new Fraction(final_n, final_d || 1);
+      }
+
+      add(other) {
+        const o = Fraction.from(other);
+        return new Fraction(this.n * o.d + o.n * this.d, this.d * o.d);
+      }
+
+      sub(other) {
+        const o = Fraction.from(other);
+        return new Fraction(this.n * o.d - o.n * this.d, this.d * o.d);
+      }
+
+      mul(other) {
+        const o = Fraction.from(other);
+        return new Fraction(this.n * o.n, this.d * o.d);
+      }
+
+      div(other) {
+        const o = Fraction.from(other);
+        if (o.n === 0) return new Fraction(this.n >= 0 ? 1 : -1, 0);
+        return new Fraction(this.n * o.d, this.d * o.n);
+      }
+
+      neg() {
+        return new Fraction(-this.n, this.d);
+      }
+
+      toNumber() {
+        return this.n / this.d;
+      }
+
+      format(useFraction = true, precision = 4) {
+        if (!isFinite(this.n)) return this.n > 0 ? '∞' : '-∞';
+        const num = this.toNumber();
+        if (Math.abs(num) < 1e-9) return '0';
+        if (!useFraction) {
+          return Number.isInteger(num) ? num.toString() : num.toFixed(precision).replace(/\.?0+$/, '');
+        }
+        if (this.d === 1) return `${this.n}`;
+        if (this.d > 9999) return num.toFixed(precision).replace(/\.?0+$/, '');
+        return `${this.n}/${this.d}`;
+      }
+    }
+
+    // ==========================================
+    // 2. EJEMPLOS PREDETERMINADOS DE PROBLEMAS
+    // ==========================================
+    const PRESET_EXAMPLES = {
+      standard_max: {
+        name: "Maximización Estándar (Producción 2D)",
+        type: "MAX",
+        variables: ["x₁", "x₂"],
+        objective: [3, 5],
+        nonNegative: true,
+        constraints: [
+          { coeffs: [2, 1], sign: "<=", rhs: 18, label: "Taller A" },
+          { coeffs: [2, 3], sign: "<=", rhs: 42, label: "Taller B" },
+          { coeffs: [3, 1], sign: "<=", rhs: 24, label: "Materia Prima" }
+        ]
+      },
+      diet_min: {
+        name: "Minimización Dos Fases (Dieta / Costo 2D)",
+        type: "MIN",
+        variables: ["x₁", "x₂"],
+        objective: [2, 3],
+        nonNegative: true,
+        constraints: [
+          { coeffs: [1, 1], sign: ">=", rhs: 4, label: "Proteínas mín." },
+          { coeffs: [1, 3], sign: ">=", rhs: 6, label: "Vitaminas mín." },
+          { coeffs: [2, 1], sign: "<=", rhs: 10, label: "Calorías máx." }
+        ]
+      },
+      multiple_optima: {
+        name: "Soluciones Múltiples / Infinitas",
+        type: "MAX",
+        variables: ["x₁", "x₂"],
+        objective: [4, 6],
+        nonNegative: true,
+        constraints: [
+          { coeffs: [2, 3], sign: "<=", rhs: 18, label: "Capacidad línea 1" },
+          { coeffs: [1, 1], sign: "<=", rhs: 8, label: "Mano de obra" },
+          { coeffs: [2, 1], sign: "<=", rhs: 14, label: "Almacén" }
+        ]
+      },
+      infeasible: {
+        name: "Problema Infactible (Sin solución)",
+        type: "MAX",
+        variables: ["x₁", "x₂"],
+        objective: [3, 2],
+        nonNegative: true,
+        constraints: [
+          { coeffs: [1, 1], sign: "<=", rhs: 3, label: "Restricción superior" },
+          { coeffs: [1, 1], sign: ">=", rhs: 6, label: "Restricción inferior contradictoria" }
+        ]
+      },
+      unbounded: {
+        name: "Problema No Acotado (Unbounded)",
+        type: "MAX",
+        variables: ["x₁", "x₂"],
+        objective: [3, 4],
+        nonNegative: true,
+        constraints: [
+          { coeffs: [1, -1], sign: "<=", rhs: 2, label: "R1" },
+          { coeffs: [-1, 2], sign: ">=", rhs: 1, label: "R2" }
+        ]
+      },
+      three_vars: {
+        name: "Fábrica con 3 Variables (3D)",
+        type: "MAX",
+        variables: ["x₁", "x₂", "x₃"],
+        objective: [5, 4, 3],
+        nonNegative: true,
+        constraints: [
+          { coeffs: [2, 3, 1], sign: "<=", rhs: 50, label: "Horas Maquinaria" },
+          { coeffs: [4, 1, 2], sign: "<=", rhs: 70, label: "Horas Ensamble" },
+          { coeffs: [3, 4, 2], sign: "<=", rhs: 60, label: "Material Acero" }
+        ]
+      }
+    };
+
+    // ==========================================
+    // 3. MOTOR DEL METODO SIMPLEX (DOS FASES)
+    // ==========================================
+    function solveSimplexTwoPhase(problem) {
+      const { type, variables, objective, constraints, nonNegative } = problem;
+      const numOrigVars = variables.length;
+      const numConstraints = constraints.length;
+
+      if (numConstraints === 0) {
+        return {
+          status: "ERROR",
+          message: "Debes agregar al menos una restricción para resolver el problema."
+        };
+      }
+
+      // Normalizar restricciones y RHS
+      // Si RHS < 0, multiplicar por -1 e invertir signo
+      const normalizedConstraints = constraints.map((c, idx) => {
+        let coeffs = [...c.coeffs];
+        while (coeffs.length < numOrigVars) coeffs.push(0);
+        let rhs = c.rhs ?? 0;
+        let sign = c.sign;
+
+        if (rhs < 0) {
+          coeffs = coeffs.map(v => -v);
+          rhs = -rhs;
+          if (sign === '<=') sign = '>=';
+          else if (sign === '>=') sign = '<=';
+        }
+        return { coeffs, sign, rhs, originalLabel: c.label || `R${idx + 1}` };
+      });
+
+      // Crear variables del modelo extendido:
+      // Variables originales: x1, x2...
+      // Variables de holgura: s1, s2...
+      // Variables de exceso: e1, e2...
+      // Variables artificiales: a1, a2...
+      const colHeaders = [];
+      const varTypes = []; // 'orig', 'slack', 'surplus', 'art'
+
+      // Variables originales
+      for (let i = 0; i < numOrigVars; i++) {
+        colHeaders.push(variables[i] || `x${i+1}`);
+        varTypes.push('orig');
+      }
+
+      // Variables auxiliares para cada restricción
+      const slackIndices = [];
+      const surplusIndices = [];
+      const artIndices = [];
+      const rowAuxMap = []; // qué variable entra como base inicial para cada fila
+
+      let slackCount = 1;
+      let surplusCount = 1;
+      let artCount = 1;
+
+      normalizedConstraints.forEach((c, rIdx) => {
+        if (c.sign === '<=') {
+          const sName = `s${slackCount++}`;
+          colHeaders.push(sName);
+          varTypes.push('slack');
+          const colIdx = colHeaders.length - 1;
+          slackIndices.push(colIdx);
+          rowAuxMap.push({ type: 'slack', colIdx, name: sName });
+        } else if (c.sign === '>=') {
+          const eName = `e${surplusCount++}`;
+          colHeaders.push(eName);
+          varTypes.push('surplus');
+          const eColIdx = colHeaders.length - 1;
+          surplusIndices.push(eColIdx);
+
+          const aName = `a${artCount++}`;
+          colHeaders.push(aName);
+          varTypes.push('art');
+          const aColIdx = colHeaders.length - 1;
+          artIndices.push(aColIdx);
+          rowAuxMap.push({ type: 'art', colIdx: aColIdx, name: aName });
+        } else if (c.sign === '=') {
+          const aName = `a${artCount++}`;
+          colHeaders.push(aName);
+          varTypes.push('art');
+          const aColIdx = colHeaders.length - 1;
+          artIndices.push(aColIdx);
+          rowAuxMap.push({ type: 'art', colIdx: aColIdx, name: aName });
+        }
+      });
+
+      const totalCols = colHeaders.length;
+      const requiresTwoPhase = artIndices.length > 0;
+      const history = [];
+
+      // Construir matriz A y vector b
+      let matrix = [];
+      let basis = []; // guarda el índice de columna de la variable básica en cada fila
+
+      for (let r = 0; r < numConstraints; r++) {
+        const row = new Array(totalCols).fill(null).map(() => new Fraction(0));
+        // Coeficientes originales
+        for (let j = 0; j < numOrigVars; j++) {
+          row[j] = Fraction.from(normalizedConstraints[r].coeffs[j] || 0);
+        }
+        // Auxiliares
+        const aux = rowAuxMap[r];
+        if (aux.type === 'slack') {
+          row[aux.colIdx] = new Fraction(1);
+          basis.push(aux.colIdx);
+        } else if (aux.type === 'art') {
+          // Si vino de >=, tiene exceso -1
+          const prevCol = aux.colIdx - 1;
+          if (varTypes[prevCol] === 'surplus') {
+            row[prevCol] = new Fraction(-1);
+          }
+          row[aux.colIdx] = new Fraction(1);
+          basis.push(aux.colIdx);
+        }
+        const rhs = Fraction.from(normalizedConstraints[r].rhs);
+        matrix.push({ row, rhs, label: normalizedConstraints[r].originalLabel });
+      }
+
+      // Función auxiliar para clonar estado del tableau
+      function snapshotTableau(phase, iterNumber, title, zRow, zVal, pivRow = -1, pivCol = -1, ratios = [], note = "") {
+        return {
+          phase,
+          iteration: iterNumber,
+          title,
+          colHeaders: [...colHeaders],
+          basis: basis.map((bIdx, r) => ({ colIdx: bIdx, name: colHeaders[bIdx], rowLabel: matrix[r].label })),
+          matrix: matrix.map(r => ({
+            cells: r.row.map(c => new Fraction(c.n, c.d)),
+            rhs: new Fraction(r.rhs.n, r.rhs.d),
+            label: r.label
+          })),
+          zRow: zRow.map(c => new Fraction(c.n, c.d)),
+          zVal: new Fraction(zVal.n, zVal.d),
+          pivot: pivRow >= 0 && pivCol >= 0 ? {
+            row: pivRow,
+            col: pivCol,
+            varIn: colHeaders[pivCol],
+            varOut: colHeaders[basis[pivRow]],
+            val: matrix[pivRow].row[pivCol]
+          } : null,
+          ratios: ratios.map(r => r ? (r.isFinite ? { val: new Fraction(r.val.n, r.val.d), text: r.text } : { isFinite: false, text: r.text }) : null),
+          note
+        };
+      }
+
+      // ============================================================
+      // FASE 1: Minimizar W = sum(a_i)  =>  Maximizar -W = -sum(a_i)
+      // ============================================================
+      if (requiresTwoPhase) {
+        let zRowW = new Array(totalCols).fill(null).map(() => new Fraction(0));
+        let zValW = new Fraction(0);
+
+        artIndices.forEach(idx => {
+          zRowW[idx] = new Fraction(1);
+        });
+
+        // Eliminar las artificiales de la fila Z_W usando operaciones fila
+        for (let r = 0; r < numConstraints; r++) {
+          if (artIndices.includes(basis[r])) {
+            for (let c = 0; c < totalCols; c++) {
+              zRowW[c] = zRowW[c].sub(matrix[r].row[c]);
+            }
+            zValW = zValW.sub(matrix[r].rhs);
+          }
+        }
+
+        let p1Iter = 0;
+        const maxIter = 50;
+
+        while (p1Iter < maxIter) {
+          p1Iter++;
+          // Variable que entra (columna con coeficiente más negativo en la fila -W)
+          let enteringCol = -1;
+          let minCoeff = new Fraction(-1e-9);
+
+          for (let c = 0; c < totalCols; c++) {
+            if (zRowW[c].toNumber() < minCoeff.toNumber()) {
+              minCoeff = zRowW[c];
+              enteringCol = c;
+            }
+          }
+
+          // Si todos los coeficientes en zRowW son >= 0, Fase 1 es óptima
+          if (enteringCol === -1) {
+            history.push(snapshotTableau(
+              1, p1Iter, "Fase 1: Fin de Fase 1 (Factibilidad Alcanzada)",
+              zRowW, zValW, -1, -1, [],
+              "Todos los coeficientes de la fila de costo de Fase 1 son no negativos (≥ 0)."
+            ));
+            break;
+          }
+
+          // Prueba de la razón mínima (Minimum Ratio Test)
+          let leavingRow = -1;
+          let minRatio = Infinity;
+          let ratios = [];
+
+          for (let r = 0; r < numConstraints; r++) {
+            const a_rj = matrix[r].row[enteringCol];
+            if (a_rj.toNumber() > 1e-9) {
+              const ratio = matrix[r].rhs.div(a_rj);
+              const ratioNum = ratio.toNumber();
+              ratios.push({ val: ratio, isFinite: true, text: ratio.format(true) });
+              if (ratioNum >= 0 && ratioNum < minRatio - 1e-9) {
+                minRatio = ratioNum;
+                leavingRow = r;
+              }
+            } else {
+              ratios.push({ isFinite: false, text: "≤ 0 (No califica)" });
+            }
+          }
+
+          if (leavingRow === -1) {
+            return {
+              status: "UNBOUNDED",
+              message: "El problema es no acotado en la Fase 1.",
+              history
+            };
+          }
+
+          history.push(snapshotTableau(
+            1, p1Iter, `Fase 1 - Iteración ${p1Iter}`,
+            zRowW, zValW, leavingRow, enteringCol, ratios,
+            `Entra la variable ${colHeaders[enteringCol]} (menor costo reducido: ${minCoeff.format(true)}) y sale la variable ${colHeaders[basis[leavingRow]]} (menor ratio positivo: ${minRatio.toFixed(3)}).`
+          ));
+
+          // Operación Pivote
+          const pivotElem = matrix[leavingRow].row[enteringCol];
+          // Normalizar fila pivote
+          for (let c = 0; c < totalCols; c++) {
+            matrix[leavingRow].row[c] = matrix[leavingRow].row[c].div(pivotElem);
+          }
+          matrix[leavingRow].rhs = matrix[leavingRow].rhs.div(pivotElem);
+
+          // Actualizar demás filas
+          for (let r = 0; r < numConstraints; r++) {
+            if (r !== leavingRow) {
+              const factor = matrix[r].row[enteringCol];
+              if (Math.abs(factor.toNumber()) > 1e-9) {
+                for (let c = 0; c < totalCols; c++) {
+                  matrix[r].row[c] = matrix[r].row[c].sub(factor.mul(matrix[leavingRow].row[c]));
+                }
+                matrix[r].rhs = matrix[r].rhs.sub(factor.mul(matrix[leavingRow].rhs));
+              }
+            }
+          }
+
+          // Actualizar fila Z_W
+          const zFactor = zRowW[enteringCol];
+          for (let c = 0; c < totalCols; c++) {
+            zRowW[c] = zRowW[c].sub(zFactor.mul(matrix[leavingRow].row[c]));
+          }
+          zValW = zValW.sub(zFactor.mul(matrix[leavingRow].rhs));
+
+          // Actualizar base
+          basis[leavingRow] = enteringCol;
+        }
+
+        // Si el valor óptimo de -W es < 0 (es decir W > 0 con epsilon), el problema es INFACTIBLE
+        if (Math.abs(zValW.toNumber()) > 1e-6) {
+          return {
+            status: "INFEASIBLE",
+            message: "El problema no tiene solución factible (Infactible). Las restricciones son contradictorias.",
+            history,
+            finalZ: null,
+            variablesSolution: {}
+          };
+        }
+      }
+
+      // ============================================================
+      // FASE 2: Optimización de la Función Objetivo Original Z
+      // ============================================================
+      const isMinimization = type === 'MIN';
+      let objCoeffs = new Array(totalCols).fill(null).map(() => new Fraction(0));
+
+      for (let j = 0; j < numOrigVars; j++) {
+        let c = Fraction.from(objective[j] || 0);
+        // Para Max Z: coeficientes en fila Z canónica son -c_j
+        // Si Min Z: Max Z' donde c_j' = -c_j => coeficientes en fila Z son -(-c_j) = c_j
+        objCoeffs[j] = isMinimization ? c : c.neg();
+      }
+
+      let zRow = [...objCoeffs];
+      let zVal = new Fraction(0);
+
+      // Ajustar fila Z para las variables básicas actuales
+      for (let r = 0; r < numConstraints; r++) {
+        const bIdx = basis[r];
+        const factor = zRow[bIdx];
+        if (Math.abs(factor.toNumber()) > 1e-9) {
+          for (let c = 0; c < totalCols; c++) {
+            zRow[c] = zRow[c].sub(factor.mul(matrix[r].row[c]));
+          }
+          zVal = zVal.sub(factor.mul(matrix[r].rhs));
+        }
+      }
+
+      let p2Iter = 0;
+      const maxP2Iter = 50;
+      let isUnbounded = false;
+      let hasAlternateOptima = false;
+
+      while (p2Iter < maxP2Iter) {
+        p2Iter++;
+
+        // Variable que entra (columna con coeficiente más negativo en la fila Z)
+        let enteringCol = -1;
+        let minVal = new Fraction(-1e-9);
+
+        for (let c = 0; c < totalCols; c++) {
+          // Ignorar columnas de variables artificiales en la Fase 2
+          if (artIndices.includes(c)) continue;
+
+          if (zRow[c].toNumber() < minVal.toNumber()) {
+            minVal = zRow[c];
+            enteringCol = c;
+          }
+        }
+
+        // Si no hay coeficientes negativos, llegamos al óptimo
+        if (enteringCol === -1) {
+          // Verificar si hay soluciones múltiples (costo reducido = 0 en variable no básica original/holgura)
+          for (let c = 0; c < totalCols; c++) {
+            if (!artIndices.includes(c) && !basis.includes(c) && Math.abs(zRow[c].toNumber()) < 1e-9) {
+              if (matrix.some(r => r.row[c].toNumber() > 1e-9)) {
+                hasAlternateOptima = true;
+                break;
+              }
+            }
+          }
+
+          history.push(snapshotTableau(
+            2, p2Iter, "Fase 2: Solución Óptima Encontrada",
+            zRow, zVal, -1, -1, [],
+            hasAlternateOptima
+              ? "Criterio de optimalidad alcanzado. Se detectaron infinitas soluciones (múltiples óptimos) porque existe al menos una variable no básica con costo reducido cero."
+              : "Criterio de optimalidad alcanzado. Todos los costos reducidos (Z_j - C_j) son no negativos (≥ 0)."
+          ));
+          break;
+        }
+
+        // Test de la razón mínima
+        let leavingRow = -1;
+        let minRatio = Infinity;
+        let ratios = [];
+
+        for (let r = 0; r < numConstraints; r++) {
+          const a_rj = matrix[r].row[enteringCol];
+          if (a_rj.toNumber() > 1e-9) {
+            const ratio = matrix[r].rhs.div(a_rj);
+            const ratioNum = ratio.toNumber();
+            ratios.push({ val: ratio, isFinite: true, text: ratio.format(true) });
+            if (ratioNum >= 0 && ratioNum < minRatio - 1e-9) {
+              minRatio = ratioNum;
+              leavingRow = r;
+            }
+          } else {
+            ratios.push({ isFinite: false, text: "≤ 0 (No califica)" });
+          }
+        }
+
+        if (leavingRow === -1) {
+          isUnbounded = true;
+          history.push(snapshotTableau(
+            2, p2Iter, `Fase 2 - Iteración ${p2Iter} (No Acotado)`,
+            zRow, zVal, -1, enteringCol, ratios,
+            `La variable ${colHeaders[enteringCol]} debe entrar pero todos los elementos de su columna son ≤ 0. La región factible es abierta y la función objetivo puede crecer indefinidamente.`
+          ));
+          break;
+        }
+
+        history.push(snapshotTableau(
+          2, p2Iter, `Fase 2 - Iteración ${p2Iter}`,
+          zRow, zVal, leavingRow, enteringCol, ratios,
+          `Entra ${colHeaders[enteringCol]} (costo reducido: ${minVal.format(true)}) y sale ${colHeaders[basis[leavingRow]]} (ratio mínimo: ${minRatio.toFixed(3)}).`
+        ));
+
+        // Pivote
+        const pivotElem = matrix[leavingRow].row[enteringCol];
+        for (let c = 0; c < totalCols; c++) {
+          matrix[leavingRow].row[c] = matrix[leavingRow].row[c].div(pivotElem);
+        }
+        matrix[leavingRow].rhs = matrix[leavingRow].rhs.div(pivotElem);
+
+        for (let r = 0; r < numConstraints; r++) {
+          if (r !== leavingRow) {
+            const factor = matrix[r].row[enteringCol];
+            if (Math.abs(factor.toNumber()) > 1e-9) {
+              for (let c = 0; c < totalCols; c++) {
+                matrix[r].row[c] = matrix[r].row[c].sub(factor.mul(matrix[leavingRow].row[c]));
+              }
+              matrix[r].rhs = matrix[r].rhs.sub(factor.mul(matrix[leavingRow].rhs));
+            }
+          }
+        }
+
+        // Actualizar fila Z
+        const zFactor = zRow[enteringCol];
+        for (let c = 0; c < totalCols; c++) {
+          zRow[c] = zRow[c].sub(zFactor.mul(matrix[leavingRow].row[c]));
+        }
+        zVal = zVal.sub(zFactor.mul(matrix[leavingRow].rhs));
+
+        basis[leavingRow] = enteringCol;
+      }
+
+      if (isUnbounded) {
+        return {
+          status: "UNBOUNDED",
+          message: "El problema es No Acotado (Unbounded). La función objetivo puede crecer sin límite cumpliendo todas las restricciones.",
+          history
+        };
+      }
+
+      // Extraer solución de variables
+      const solution = {};
+      colHeaders.forEach((name, cIdx) => {
+        const rowIdx = basis.indexOf(cIdx);
+        if (rowIdx !== -1) {
+          solution[name] = matrix[rowIdx].rhs;
+        } else {
+          solution[name] = new Fraction(0);
+        }
+      });
+
+      let optimalZ = isMinimization ? zVal.neg() : zVal;
+
+      // Calcular evaluación de restricciones, holguras y estado activo/inactivo
+      const constraintEvaluations = normalizedConstraints.map((c, idx) => {
+        let lhsVal = new Fraction(0);
+        for (let j = 0; j < numOrigVars; j++) {
+          const varVal = solution[variables[j] || `x${j+1}`] || new Fraction(0);
+          lhsVal = lhsVal.add(Fraction.from(c.coeffs[j] || 0).mul(varVal));
+        }
+        const rhsVal = Fraction.from(c.rhs);
+        const diff = rhsVal.sub(lhsVal);
+
+        let slackOrSurplusVal = new Fraction(0);
+        let slackType = "Holgura";
+
+        if (c.sign === '<=') {
+          slackOrSurplusVal = diff;
+          slackType = "Holgura (s)";
+        } else if (c.sign === '>=') {
+          slackOrSurplusVal = diff.neg();
+          slackType = "Exceso (e)";
+        } else {
+          slackOrSurplusVal = diff;
+          slackType = "Diferencia";
+        }
+
+        const isBinding = Math.abs(diff.toNumber()) < 1e-6;
+
+        return {
+          index: idx + 1,
+          label: c.originalLabel,
+          sign: c.sign,
+          lhs: lhsVal,
+          rhs: rhsVal,
+          slackOrSurplus: slackOrSurplusVal,
+          slackType,
+          isBinding
+        };
+      });
+
+      return {
+        status: hasAlternateOptima ? "MULTIPLE" : "OPTIMAL",
+        message: hasAlternateOptima ? "Soluciones Múltiples (Infinitos puntos óptimos)" : "Solución Única Óptima Encontrada",
+        isMinimization,
+        optimalZ,
+        solution,
+        colHeaders,
+        varTypes,
+        constraintEvaluations,
+        history
+      };
+    }
+
+    // ==========================================
+    // 4. MOTOR GEOMETRICO 2D (METODO GRAFICO)
+    // ==========================================
+    function compute2DGeometry(problem, simplexResult) {
+      if (problem.variables.length !== 2) return null;
+
+      const constraints = problem.constraints.map(c => ({
+        a: c.coeffs[0] || 0,
+        b: c.coeffs[1] || 0,
+        sign: c.sign,
+        rhs: c.rhs ?? 0,
+        label: c.label || ''
+      }));
+
+      // Rectas límite
+      const lines = [];
+      if (problem.nonNegative) {
+        lines.push({ a: 1, b: 0, c: 0, isAxis: true, name: 'x₁ = 0' });
+        lines.push({ a: 0, b: 1, c: 0, isAxis: true, name: 'x₂ = 0' });
+      }
+
+      constraints.forEach((c, idx) => {
+        lines.push({ a: c.a, b: c.b, c: c.rhs, isAxis: false, name: c.label || `R${idx+1}`, sign: c.sign });
+      });
+
+      // Calcular todas las intersecciones posibles entre pares de rectas
+      const intersectionPoints = [];
+
+      for (let i = 0; i < lines.length; i++) {
+        for (let j = i + 1; j < lines.length; j++) {
+          const l1 = lines[i];
+          const l2 = lines[j];
+          const det = l1.a * l2.b - l1.b * l2.a;
+
+          if (Math.abs(det) > 1e-9) {
+            const x = (l1.c * l2.b - l2.c * l1.b) / det;
+            const y = (l1.a * l2.c - l2.a * l1.c) / det;
+
+            if (isFinite(x) && isFinite(y)) {
+              intersectionPoints.push({ x, y, l1, l2 });
+            }
+          }
+        }
+      }
+
+      // Filtrar puntos que son FACTIBLES
+      const epsilon = 1e-6;
+      const feasiblePoints = intersectionPoints.filter(p => {
+        if (problem.nonNegative) {
+          if (p.x < -epsilon || p.y < -epsilon) return false;
+        }
+        for (const c of constraints) {
+          const val = c.a * p.x + c.b * p.y;
+          if (c.sign === '<=' && val > c.rhs + epsilon) return false;
+          if (c.sign === '>=' && val < c.rhs - epsilon) return false;
+          if (c.sign === '=' && Math.abs(val - c.rhs) > epsilon) return false;
+        }
+        return true;
+      });
+
+      // Eliminar duplicados
+      const uniqueVertices = [];
+      feasiblePoints.forEach(p => {
+        const exists = uniqueVertices.some(v => Math.hypot(v.x - p.x, v.y - p.y) < 1e-4);
+        if (!exists) {
+          const zVal = (problem.objective[0] || 0) * p.x + (problem.objective[1] || 0) * p.y;
+          uniqueVertices.push({ x: p.x, y: p.y, z: zVal });
+        }
+      });
+
+      // Ordenar vértices angularmente alrededor de su centroide
+      let polygonVertices = [];
+      if (uniqueVertices.length >= 3) {
+        const cx = uniqueVertices.reduce((sum, v) => sum + v.x, 0) / uniqueVertices.length;
+        const cy = uniqueVertices.reduce((sum, v) => sum + v.y, 0) / uniqueVertices.length;
+        polygonVertices = [...uniqueVertices].sort((p1, p2) => {
+          const angle1 = Math.atan2(p1.y - cy, p1.x - cx);
+          const angle2 = Math.atan2(p2.y - cy, p2.x - cx);
+          return angle1 - angle2;
+        });
+      } else {
+        polygonVertices = [...uniqueVertices];
+      }
+
+      // Calcular límites de visualización automáticos
+      let maxX = 10, maxY = 10;
+      uniqueVertices.forEach(v => {
+        if (v.x > maxX && isFinite(v.x)) maxX = v.x;
+        if (v.y > maxY && isFinite(v.y)) maxY = v.y;
+      });
+      constraints.forEach(c => {
+        if (c.a !== 0 && c.rhs / c.a > 0 && isFinite(c.rhs / c.a)) maxX = Math.max(maxX, c.rhs / c.a);
+        if (c.b !== 0 && c.rhs / c.b > 0 && isFinite(c.rhs / c.b)) maxY = Math.max(maxY, c.rhs / c.b);
+      });
+
+      return {
+        lines,
+        constraints,
+        uniqueVertices,
+        polygonVertices,
+        bounds: {
+          minX: 0,
+          maxX: Math.max(12, Math.ceil(maxX * 1.25)),
+          minY: 0,
+          maxY: Math.max(12, Math.ceil(maxY * 1.25))
+        }
+      };
+    }
+
+    // ==========================================
+    // 5. CODIFICACIÓN Y COMPARTICIÓN POR URL
+    // ==========================================
+    function encodeProblemToHash(problem) {
+      try {
+        const json = JSON.stringify(problem);
+        const base64 = btoa(encodeURIComponent(json));
+        return base64;
+      } catch (e) {
+        console.error("Error encoding problem to URL hash:", e);
+        return "";
+      }
+    }
+
+    function decodeProblemFromHash(hash) {
+      try {
+        if (!hash) return null;
+        const cleanHash = hash.replace(/^#/, '');
+        if (!cleanHash) return null;
+        const json = decodeURIComponent(atob(cleanHash));
+        const parsed = JSON.parse(json);
+        if (parsed && parsed.variables && parsed.constraints) {
+          return parsed;
+        }
+      } catch (e) {
+        console.warn("Could not decode problem from URL hash:", e);
+      }
+      return null;
+    }
+
+    // ==========================================
+    // 6. COMPONENTES DE UI
+    // ==========================================
+
+    // Modal de Compartir
+    function ShareModal({ isOpen, onClose, url, onCopy }) {
+      if (!isOpen) return null;
+      return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-slate-800 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-indigo-400 font-semibold text-lg">
+                <i data-lucide="share-2" className="w-5 h-5"></i>
+                <span>Compartir Problema</span>
+              </div>
+              <button onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-700">
+                <i data-lucide="x" className="w-5 h-5"></i>
+              </button>
+            </div>
+            <p className="text-sm text-slate-300">
+              Copia este enlace directo. Cualquier persona que lo abra cargará exactamente este problema de optimización con su función objetivo y restricciones.
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                readOnly
+                value={url}
+                className="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs px-3 py-2.5 rounded-xl font-mono focus:outline-none select-all"
+              />
+              <button
+                onClick={onCopy}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium rounded-xl flex items-center gap-1.5 transition-all shadow-lg shadow-indigo-600/30 flex-shrink-0"
+              >
+                <i data-lucide="copy" className="w-4 h-4"></i>
+                <span>Copiar</span>
+              </button>
+            </div>
+            <div className="pt-2 flex justify-end">
+              <button
+                onClick={onClose}
+                className="px-4 py-2 text-sm text-slate-300 hover:text-white hover:bg-slate-700 rounded-xl transition-all"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Toast de Notificación
+    function Toast({ message, show }) {
+      if (!show) return null;
+      return (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-2xl border border-emerald-400/40">
+          <i data-lucide="check-circle-2" className="w-5 h-5"></i>
+          <span className="text-sm font-medium">{message}</span>
+        </div>
+      );
+    }
+
+    // Componente del Gráfico 2D
+    function CanvasGraphicalView({ problem, simplexResult, geomData, useFraction }) {
+      const canvasRef = useRef(null);
+      const [hoveredPoint, setHoveredPoint] = useState(null);
+      const [zoom, setZoom] = useState(1);
+      const [pan, setPan] = useState({ x: 0, y: 0 });
+      const [isDragging, setIsDragging] = useState(false);
+      const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+
+      const optimalCoords = useMemo(() => {
+        if (!simplexResult || (simplexResult.status !== 'OPTIMAL' && simplexResult.status !== 'MULTIPLE')) return null;
+        const x1 = simplexResult.solution[problem.variables[0]]?.toNumber() || 0;
+        const x2 = simplexResult.solution[problem.variables[1]]?.toNumber() || 0;
+        return { x: x1, y: x2 };
+      }, [simplexResult, problem]);
+
+      // Función de dibujo en Canvas
+      const draw = useCallback(() => {
+        const canvas = canvasRef.current;
+        if (!canvas || !geomData) return;
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        ctx.clearRect(0, 0, width, height);
+
+        const padding = 55;
+        const { minX, maxX, minY, maxY } = geomData.bounds;
+
+        const scaleX = ((width - padding * 2) / (maxX - minX)) * zoom;
+        const scaleY = ((height - padding * 2) / (maxY - minY)) * zoom;
+
+        const toCanvasX = (x) => padding + (x - minX) * scaleX + pan.x;
+        const toCanvasY = (y) => height - padding - (y - minY) * scaleY + pan.y;
+
+        // 1. Dibujar Rejilla y Ejes
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1;
+
+        // Cuadrícula y Números en X
+        const stepX = Math.max(1, Math.round(maxX / 10));
+        ctx.font = '11px JetBrains Mono';
+        ctx.fillStyle = '#94a3b8';
+        ctx.textAlign = 'center';
+
+        for (let gx = 0; gx <= maxX * 2; gx += stepX) {
+          const cx = toCanvasX(gx);
+          if (cx >= padding && cx <= width - padding / 2) {
+            ctx.beginPath();
+            ctx.moveTo(cx, padding / 2);
+            ctx.lineTo(cx, height - padding);
+            ctx.stroke();
+            ctx.fillText(gx.toString(), cx, height - padding + 18);
+          }
+        }
+
+        // Cuadrícula y Números en Y
+        const stepY = Math.max(1, Math.round(maxY / 10));
+        ctx.textAlign = 'right';
+        for (let gy = 0; gy <= maxY * 2; gy += stepY) {
+          const cy = toCanvasY(gy);
+          if (cy <= height - padding && cy >= padding / 2) {
+            ctx.beginPath();
+            ctx.moveTo(padding, cy);
+            ctx.lineTo(width - padding / 2, cy);
+            ctx.stroke();
+            ctx.fillText(gy.toString(), padding - 10, cy + 4);
+          }
+        }
+
+        // Ejes Principales más gruesos
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        // Eje X
+        const axisY = toCanvasY(0);
+        ctx.beginPath();
+        ctx.moveTo(padding, axisY);
+        ctx.lineTo(width - padding / 2, axisY);
+        ctx.stroke();
+
+        // Eje Y
+        const axisX = toCanvasX(0);
+        ctx.beginPath();
+        ctx.moveTo(axisX, height - padding);
+        ctx.lineTo(axisX, padding / 2);
+        ctx.stroke();
+
+        // Nombres de Ejes
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '600 13px Inter';
+        ctx.textAlign = 'right';
+        ctx.fillText(problem.variables[0] || 'x₁', width - padding / 2, axisY - 10);
+        ctx.textAlign = 'left';
+        ctx.fillText(problem.variables[1] || 'x₂', axisX + 10, padding / 2 + 10);
+
+        // 2. Dibujar Región Factible (Polígono Sombreado)
+        if (geomData.polygonVertices.length >= 3) {
+          ctx.save();
+          ctx.beginPath();
+          geomData.polygonVertices.forEach((v, idx) => {
+            const px = toCanvasX(v.x);
+            const py = toCanvasY(v.y);
+            if (idx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.closePath();
+
+          // Gradiente para la región factible
+          const gradient = ctx.createLinearGradient(0, padding, 0, height - padding);
+          gradient.addColorStop(0, 'rgba(99, 102, 241, 0.45)');
+          gradient.addColorStop(1, 'rgba(59, 130, 246, 0.2)');
+          ctx.fillStyle = gradient;
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(129, 140, 248, 0.9)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        // 3. Dibujar Rectas de Restricciones
+        const colors = ['#f43f5e', '#38bdf8', '#a855f7', '#fbbf24', '#34d399', '#f97316'];
+        geomData.constraints.forEach((c, idx) => {
+          const color = colors[idx % colors.length];
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2;
+
+          let p1, p2;
+          if (Math.abs(c.b) < 1e-9 && Math.abs(c.a) > 1e-9) {
+            const xVal = c.rhs / c.a;
+            p1 = { x: xVal, y: 0 };
+            p2 = { x: xVal, y: maxY * 2 };
+          } else if (Math.abs(c.a) < 1e-9 && Math.abs(c.b) > 1e-9) {
+            const yVal = c.rhs / c.b;
+            p1 = { x: 0, y: yVal };
+            p2 = { x: maxX * 2, y: yVal };
+          } else {
+            const xA = 0;
+            const yA = (c.rhs - c.a * xA) / c.b;
+            const xB = maxX * 2;
+            const yB = (c.rhs - c.a * xB) / c.b;
+            p1 = { x: xA, y: yA };
+            p2 = { x: xB, y: yB };
+          }
+
+          ctx.beginPath();
+          ctx.moveTo(toCanvasX(p1.x), toCanvasY(p1.y));
+          ctx.lineTo(toCanvasX(p2.x), toCanvasY(p2.y));
+          ctx.stroke();
+        });
+
+        // 4. Dibujar Recta de la Función Objetivo pasando por el punto óptimo
+        if (optimalCoords && (problem.objective[0] !== 0 || problem.objective[1] !== 0)) {
+          const c1 = problem.objective[0] || 0;
+          const c2 = problem.objective[1] || 0;
+          const optZ = c1 * optimalCoords.x + c2 * optimalCoords.y;
+
+          ctx.save();
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([6, 4]);
+
+          let pA, pB;
+          if (c2 !== 0) {
+            pA = { x: 0, y: optZ / c2 };
+            pB = { x: maxX * 2, y: (optZ - c1 * (maxX * 2)) / c2 };
+          } else {
+            pA = { x: optZ / c1, y: 0 };
+            pB = { x: optZ / c1, y: maxY * 2 };
+          }
+
+          ctx.beginPath();
+          ctx.moveTo(toCanvasX(pA.x), toCanvasY(pA.y));
+          ctx.lineTo(toCanvasX(pB.x), toCanvasY(pB.y));
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 5. Dibujar Vértices Esquina
+        geomData.uniqueVertices.forEach(v => {
+          const cx = toCanvasX(v.x);
+          const cy = toCanvasY(v.y);
+          const isOpt = optimalCoords && Math.hypot(v.x - optimalCoords.x, v.y - optimalCoords.y) < 1e-3;
+
+          if (isOpt) {
+            // Anillo óptimo
+            ctx.beginPath();
+            ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.3)';
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+            ctx.fillStyle = '#10b981';
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#818cf8';
+            ctx.fill();
+            ctx.strokeStyle = '#1e1b4b';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+        });
+
+      }, [geomData, problem, optimalCoords, zoom, pan]);
+
+      useEffect(() => {
+        draw();
+      }, [draw]);
+
+      // Manejadores de Mouse
+      const handleMouseMove = (e) => {
+        if (isDragging) {
+          setPan({
+            x: pan.x + (e.clientX - dragStart.x),
+            y: pan.y + (e.clientY - dragStart.y)
+          });
+          setDragStart({ x: e.clientX, y: e.clientY });
+          return;
+        }
+
+        const canvas = canvasRef.current;
+        if (!canvas || !geomData) return;
+        const rect = canvas.getBoundingClientRect();
+        const mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+        const mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+        const padding = 55;
+        const { minX, maxX, minY, maxY } = geomData.bounds;
+        const scaleX = ((canvas.width - padding * 2) / (maxX - minX)) * zoom;
+        const scaleY = ((canvas.height - padding * 2) / (maxY - minY)) * zoom;
+
+        const toCanvasX = (x) => padding + (x - minX) * scaleX + pan.x;
+        const toCanvasY = (y) => canvas.height - padding - (y - minY) * scaleY + pan.y;
+
+        let found = null;
+        for (const v of geomData.uniqueVertices) {
+          const cx = toCanvasX(v.x);
+          const cy = toCanvasY(v.y);
+          if (Math.hypot(mouseX - cx, mouseY - cy) < 16) {
+            found = { ...v, screenX: e.clientX - rect.left, screenY: e.clientY - rect.top };
+            break;
+          }
+        }
+        setHoveredPoint(found);
+      };
+
+      const handleMouseDown = (e) => {
+        setIsDragging(true);
+        setDragStart({ x: e.clientX, y: e.clientY });
+      };
+
+      const handleMouseUp = () => setIsDragging(false);
+
+      const handleWheel = (e) => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 1.1 : 0.9;
+        setZoom(prev => Math.min(Math.max(prev * delta, 0.4), 5));
+      };
+
+      const resetView = () => {
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+      };
+
+      return (
+        <div className="space-y-4">
+          <div className="relative bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-inner group">
+            {/* Controles Flotantes */}
+            <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 bg-slate-900/90 backdrop-blur border border-slate-700/60 p-1.5 rounded-xl shadow-lg">
+              <button
+                onClick={() => setZoom(z => Math.min(z * 1.2, 5))}
+                title="Acercar"
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-all"
+              >
+                <i data-lucide="zoom-in" className="w-4 h-4"></i>
+              </button>
+              <button
+                onClick={() => setZoom(z => Math.max(z * 0.8, 0.4))}
+                title="Alejar"
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-all"
+              >
+                <i data-lucide="zoom-out" className="w-4 h-4"></i>
+              </button>
+              <button
+                onClick={resetView}
+                title="Restablecer Vista"
+                className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-all text-xs flex items-center gap-1 px-2"
+              >
+                <i data-lucide="rotate-ccw" className="w-3.5 h-3.5"></i>
+                <span>Reset</span>
+              </button>
+            </div>
+
+            {/* Leyenda */}
+            <div className="absolute top-3 left-3 z-10 bg-slate-900/90 backdrop-blur border border-slate-700/60 p-2.5 rounded-xl text-xs space-y-1.5 shadow-lg max-w-xs">
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-3 rounded bg-indigo-500/50 border border-indigo-400"></span>
+                <span className="text-slate-300 font-medium">Región Factible</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-1 bg-emerald-500 rounded"></span>
+                <span className="text-emerald-400 font-medium">Recta Óptima Z*</span>
+              </div>
+              {geomData.constraints.map((c, idx) => {
+                const colors = ['#f43f5e', '#38bdf8', '#a855f7', '#fbbf24', '#34d399', '#f97316'];
+                const color = colors[idx % colors.length];
+                return (
+                  <div key={idx} className="flex items-center gap-2 truncate">
+                    <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: color }}></span>
+                    <span className="text-slate-400 truncate">
+                      {c.label || `R${idx+1}`}: {c.a}{problem.variables[0]} + {c.b}{problem.variables[1]} {c.sign} {c.rhs}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Tooltip */}
+            {hoveredPoint && (
+              <div
+                className="absolute z-20 pointer-events-none bg-slate-900/95 border border-indigo-500/50 text-white px-3 py-2 rounded-xl text-xs shadow-2xl backdrop-blur transform -translate-x-1/2 -translate-y-full -mt-3"
+                style={{ left: hoveredPoint.screenX, top: hoveredPoint.screenY }}
+              >
+                <div className="font-semibold text-indigo-300">Vértice ({hoveredPoint.x.toFixed(2)}, {hoveredPoint.y.toFixed(2)})</div>
+                <div className="text-slate-300 font-mono">Z = {hoveredPoint.z.toFixed(2)}</div>
+                {optimalCoords && Math.hypot(hoveredPoint.x - optimalCoords.x, hoveredPoint.y - optimalCoords.y) < 1e-3 && (
+                  <div className="text-emerald-400 font-bold mt-0.5 flex items-center gap-1">
+                    <i data-lucide="award" className="w-3 h-3"></i>
+                    <span>¡Punto Óptimo!</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <canvas
+              ref={canvasRef}
+              width={760}
+              height={480}
+              onMouseMove={handleMouseMove}
+              onMouseDown={handleMouseDown}
+              onMouseUp={handleMouseUp}
+              onMouseLeave={() => { setIsDragging(false); setHoveredPoint(null); }}
+              onWheel={handleWheel}
+              className="w-full h-auto cursor-grab active:cursor-grabbing block"
+            />
+          </div>
+
+          {/* Tabla de Vértices */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
+            <h4 className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2">
+              <i data-lucide="table-2" className="w-4 h-4 text-indigo-400"></i>
+              <span>Evaluación de la Función Objetivo en los Vértices (Puntos Esquina)</span>
+            </h4>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 font-mono">
+                    <th className="pb-2 px-3">Vértice</th>
+                    <th className="pb-2 px-3">{problem.variables[0]}</th>
+                    <th className="pb-2 px-3">{problem.variables[1]}</th>
+                    <th className="pb-2 px-3 font-semibold text-slate-300">Z ({problem.objective[0]}{problem.variables[0]} + {problem.objective[1]}{problem.variables[1]})</th>
+                    <th className="pb-2 px-3 text-right">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 font-mono">
+                  {geomData.uniqueVertices.map((v, idx) => {
+                    const isOpt = optimalCoords && Math.hypot(v.x - optimalCoords.x, v.y - optimalCoords.y) < 1e-3;
+                    return (
+                      <tr key={idx} className={isOpt ? "bg-emerald-950/30 text-emerald-300 font-semibold" : "text-slate-300 hover:bg-slate-800/30"}>
+                        <td className="py-2.5 px-3">P{idx + 1}</td>
+                        <td className="py-2.5 px-3">{Fraction.from(v.x).format(useFraction)}</td>
+                        <td className="py-2.5 px-3">{Fraction.from(v.y).format(useFraction)}</td>
+                        <td className="py-2.5 px-3 text-indigo-300 font-bold">{Fraction.from(v.z).format(useFraction)}</td>
+                        <td className="py-2.5 px-3 text-right font-sans">
+                          {isOpt ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              <i data-lucide="check" className="w-3 h-3"></i>
+                              <span>Óptimo</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-500 text-[11px]">Factible</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Componente de Pasos del Método Simplex
+    function SimplexStepsView({ simplexResult, useFraction }) {
+      const [activeStep, setActiveStep] = useState(0);
+
+      if (!simplexResult || !simplexResult.history || simplexResult.history.length === 0) {
+        return (
+          <div className="p-8 text-center text-slate-500">
+            No hay iteraciones disponibles para mostrar.
+          </div>
+        );
+      }
+
+      const totalSteps = simplexResult.history.length;
+      const current = simplexResult.history[activeStep] || simplexResult.history[0];
+
+      return (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between bg-slate-900 border border-slate-800 p-3 rounded-2xl">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-600/20 text-indigo-400 border border-indigo-500/30">
+                Fase {current.phase}
+              </span>
+              <span className="text-sm font-semibold text-slate-200">{current.title}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                disabled={activeStep === 0}
+                onClick={() => setActiveStep(prev => Math.max(0, prev - 1))}
+                className="p-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:hover:bg-slate-800 text-slate-200 rounded-xl transition-all"
+              >
+                <i data-lucide="chevron-left" className="w-4 h-4"></i>
+              </button>
+              <span className="text-xs text-slate-400 font-mono px-2">
+                Paso {activeStep + 1} de {totalSteps}
+              </span>
+              <button
+                disabled={activeStep === totalSteps - 1}
+                onClick={() => setActiveStep(prev => Math.min(totalSteps - 1, prev + 1))}
+                className="p-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:hover:bg-slate-800 text-slate-200 rounded-xl transition-all"
+              >
+                <i data-lucide="chevron-right" className="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          {current.note && (
+            <div className="bg-indigo-950/40 border border-indigo-500/30 p-3.5 rounded-2xl text-xs text-indigo-200 flex items-start gap-2.5">
+              <i data-lucide="info" className="w-4 h-4 text-indigo-400 flex-shrink-0 mt-0.5"></i>
+              <div className="leading-relaxed">{current.note}</div>
+            </div>
+          )}
+
+          {/* Tabla Simplex */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-center text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-800/80 border-b border-slate-700/80 text-slate-300 font-mono">
+                    <th className="py-3 px-4 text-left font-semibold">Base</th>
+                    {current.colHeaders.map((header, cIdx) => {
+                      const isPivotCol = current.pivot && current.pivot.col === cIdx;
+                      return (
+                        <th
+                          key={cIdx}
+                          className={`py-3 px-3 font-semibold transition-all ${
+                            isPivotCol ? 'bg-emerald-950/60 text-emerald-300 border-x border-emerald-500/40' : ''
+                          }`}
+                        >
+                          <div className="flex flex-col items-center">
+                            <span>{header}</span>
+                            {isPivotCol && (
+                              <span className="text-[10px] text-emerald-400 font-sans mt-0.5">
+                                ↓ Entra
+                              </span>
+                            )}
+                          </div>
+                        </th>
+                      );
+                    })}
+                    <th className="py-3 px-4 font-semibold text-amber-300">Solución (b)</th>
+                    <th className="py-3 px-4 font-semibold text-slate-400">Ratio (b / a_ij)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800 font-mono">
+                  {current.matrix.map((row, rIdx) => {
+                    const isPivotRow = current.pivot && current.pivot.row === rIdx;
+                    const basicVar = current.basis[rIdx]?.name || `Base ${rIdx+1}`;
+                    const ratioData = current.ratios[rIdx];
+
+                    return (
+                      <tr
+                        key={rIdx}
+                        className={`transition-colors ${
+                          isPivotRow ? 'bg-rose-950/30 font-medium' : 'hover:bg-slate-800/30'
+                        }`}
+                      >
+                        <td className="py-2.5 px-4 text-left font-semibold text-indigo-300 flex items-center justify-between">
+                          <span>{basicVar}</span>
+                          {isPivotRow && (
+                            <span className="text-[10px] text-rose-400 font-sans ml-2 px-1.5 py-0.5 rounded bg-rose-500/20">
+                              Sale →
+                            </span>
+                          )}
+                        </td>
+                        {row.cells.map((cell, cIdx) => {
+                          const isPivotCol = current.pivot && current.pivot.col === cIdx;
+                          const isPivotCell = isPivotRow && isPivotCol;
+
+                          return (
+                            <td
+                              key={cIdx}
+                              className={`py-2.5 px-3 ${
+                                isPivotCell
+                                  ? 'bg-amber-500/30 text-amber-200 font-bold border-2 border-amber-400 rounded-lg shadow-inner'
+                                  : isPivotCol
+                                  ? 'bg-emerald-950/30 text-emerald-200'
+                                  : 'text-slate-300'
+                              }`}
+                            >
+                              {cell.format(useFraction)}
+                            </td>
+                          );
+                        })}
+                        <td className="py-2.5 px-4 text-amber-300 font-semibold">
+                          {row.rhs.format(useFraction)}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-400 text-[11px]">
+                          {ratioData ? ratioData.text : '-'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  <tr className="bg-slate-950/90 border-t-2 border-slate-700 text-indigo-300 font-bold">
+                    <td className="py-3 px-4 text-left text-indigo-400">
+                      {current.phase === 1 ? '-W (Costo)' : 'Z - C_j'}
+                    </td>
+                    {current.zRow.map((cell, cIdx) => {
+                      const isPivotCol = current.pivot && current.pivot.col === cIdx;
+                      return (
+                        <td
+                          key={cIdx}
+                          className={`py-3 px-3 ${
+                            isPivotCol ? 'bg-emerald-950/60 text-emerald-300 font-bold' : ''
+                          }`}
+                        >
+                          {cell.format(useFraction)}
+                        </td>
+                      );
+                    })}
+                    <td className="py-3 px-4 text-amber-300 text-sm font-bold">
+                      {current.zVal.format(useFraction)}
+                    </td>
+                    <td className="py-3 px-4 text-slate-500 text-[11px]">-</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // 7. COMPONENTE PRINCIPAL (APP)
+    // ==========================================
+    function App() {
+      const [problem, setProblem] = useState(() => {
+        const fromHash = decodeProblemFromHash(window.location.hash);
+        return fromHash || PRESET_EXAMPLES.standard_max;
+      });
+
+      const [useFraction, setUseFraction] = useState(true);
+      const [activeTab, setActiveTab] = useState('summary');
+      const [shareModalOpen, setShareModalOpen] = useState(false);
+      const [toastMessage, setToastMessage] = useState('');
+      const [showToast, setShowToast] = useState(false);
+
+      const showToastNotification = (msg) => {
+        setToastMessage(msg);
+        setShowToast(true);
+        setTimeout(() => setShowToast(false), 3500);
+      };
+
+      // Actualizar iconos Lucide cada vez que el componente se renderice
+      useEffect(() => {
+        if (window.lucide) {
+          window.lucide.createIcons();
+        }
+      });
+
+      // Sincronizar URL en tiempo real
+      useEffect(() => {
+        const hash = encodeProblemToHash(problem);
+        if (hash) {
+          window.history.replaceState(null, '', `#${hash}`);
+        }
+      }, [problem]);
+
+      // Resolver Simplex automáticamente
+      const simplexResult = useMemo(() => {
+        try {
+          return solveSimplexTwoPhase(problem);
+        } catch (e) {
+          console.error("Error solving simplex:", e);
+          return { status: "ERROR", message: e.message || "Error al calcular el Simplex." };
+        }
+      }, [problem]);
+
+      // Calcular Geometría 2D
+      const geomData = useMemo(() => {
+        if (problem.variables.length === 2) {
+          try {
+            return compute2DGeometry(problem, simplexResult);
+          } catch (e) {
+            console.error("Error computing 2D geometry:", e);
+            return null;
+          }
+        }
+        return null;
+      }, [problem, simplexResult]);
+
+      // Manejadores de Variables
+      const addVariable = () => {
+        if (problem.variables.length >= 6) {
+          showToastNotification("Límite de 6 variables para visualización óptima.");
+          return;
+        }
+        const newIdx = problem.variables.length + 1;
+        const newVarName = `x${newIdx}`;
+        setProblem(prev => ({
+          ...prev,
+          variables: [...prev.variables, newVarName],
+          objective: [...prev.objective, 0],
+          constraints: prev.constraints.map(c => ({
+            ...c,
+            coeffs: [...c.coeffs, 0]
+          }))
+        }));
+      };
+
+      const removeVariable = (idx) => {
+        if (problem.variables.length <= 2) {
+          showToastNotification("El modelo debe tener al menos 2 variables.");
+          return;
+        }
+        setProblem(prev => ({
+          ...prev,
+          variables: prev.variables.filter((_, i) => i !== idx),
+          objective: prev.objective.filter((_, i) => i !== idx),
+          constraints: prev.constraints.map(c => ({
+            ...c,
+            coeffs: c.coeffs.filter((_, i) => i !== idx)
+          }))
+        }));
+      };
+
+      const updateVariableName = (idx, name) => {
+        setProblem(prev => {
+          const next = [...prev.variables];
+          next[idx] = name;
+          return { ...prev, variables: next };
+        });
+      };
+
+      const updateObjectiveCoeff = (idx, val) => {
+        const num = parseFloat(val) || 0;
+        setProblem(prev => {
+          const next = [...prev.objective];
+          next[idx] = num;
+          return { ...prev, objective: next };
+        });
+      };
+
+      // Manejadores de Restricciones
+      const addConstraint = () => {
+        const newCoeffs = new Array(problem.variables.length).fill(0);
+        newCoeffs[0] = 1;
+        setProblem(prev => ({
+          ...prev,
+          constraints: [
+            ...prev.constraints,
+            { coeffs: newCoeffs, sign: "<=", rhs: 10, label: `R${prev.constraints.length + 1}` }
+          ]
+        }));
+      };
+
+      const removeConstraint = (idx) => {
+        if (problem.constraints.length <= 1) {
+          showToastNotification("Debe haber al menos 1 restricción.");
+          return;
+        }
+        setProblem(prev => ({
+          ...prev,
+          constraints: prev.constraints.filter((_, i) => i !== idx)
+        }));
+      };
+
+      const updateConstraintCoeff = (rIdx, cIdx, val) => {
+        const num = parseFloat(val) || 0;
+        setProblem(prev => {
+          const next = prev.constraints.map((c, i) => {
+            if (i !== rIdx) return c;
+            const newC = [...c.coeffs];
+            newC[cIdx] = num;
+            return { ...c, coeffs: newC };
+          });
+          return { ...prev, constraints: next };
+        });
+      };
+
+      const updateConstraintSign = (rIdx, sign) => {
+        setProblem(prev => {
+          const next = prev.constraints.map((c, i) => (i === rIdx ? { ...c, sign } : c));
+          return { ...prev, constraints: next };
+        });
+      };
+
+      const updateConstraintRHS = (rIdx, val) => {
+        const num = parseFloat(val) || 0;
+        setProblem(prev => {
+          const next = prev.constraints.map((c, i) => (i === rIdx ? { ...c, rhs: num } : c));
+          return { ...prev, constraints: next };
+        });
+      };
+
+      const updateConstraintLabel = (rIdx, label) => {
+        setProblem(prev => {
+          const next = prev.constraints.map((c, i) => (i === rIdx ? { ...c, label } : c));
+          return { ...prev, constraints: next };
+        });
+      };
+
+      const loadPreset = (key) => {
+        if (PRESET_EXAMPLES[key]) {
+          setProblem(PRESET_EXAMPLES[key]);
+          showToastNotification(`Cargado: ${PRESET_EXAMPLES[key].name}`);
+        }
+      };
+
+      const handleCopyShareUrl = () => {
+        const url = window.location.href;
+        navigator.clipboard.writeText(url).then(() => {
+          showToastNotification("¡Enlace copiado al portapapeles con éxito!");
+          setShareModalOpen(false);
+        }).catch(() => {
+          showToastNotification("Enlace listo para copiar.");
+        });
+      };
+
+      return (
+        <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+          {/* TOP NAVBAR */}
+          <header className="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 sm:px-8 py-3.5 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+                <i data-lucide="cpu" className="w-5 h-5 text-white"></i>
+              </div>
+              <div>
+                <h1 className="font-bold text-lg text-white leading-tight flex items-center gap-2">
+                  <span>LinearFlow</span>
+                  <span className="text-[10px] font-semibold bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    Simplex Pro
+                  </span>
+                </h1>
+                <p className="text-xs text-slate-400 hidden sm:block">Calculadora y Solvador de Programación Lineal</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {/* Selector de Ejemplos */}
+              <div className="relative hidden md:block">
+                <select
+                  onChange={(e) => loadPreset(e.target.value)}
+                  defaultValue=""
+                  className="bg-slate-800 border border-slate-700 text-xs text-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-indigo-500 cursor-pointer"
+                >
+                  <option value="" disabled>Seleccionar Ejemplo...</option>
+                  <option value="standard_max">Maximización Estándar (2D)</option>
+                  <option value="diet_min">Minimización Dos Fases (2D)</option>
+                  <option value="multiple_optima">Soluciones Múltiples</option>
+                  <option value="infeasible">Problema Infactible</option>
+                  <option value="unbounded">Problema No Acotado</option>
+                  <option value="three_vars">Modelo con 3 Variables</option>
+                </select>
+              </div>
+
+              {/* Formato Fracción / Decimal */}
+              <button
+                onClick={() => setUseFraction(prev => !prev)}
+                title="Alternar entre Fracciones y Decimales"
+                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-mono rounded-xl transition-all flex items-center gap-1.5"
+              >
+                <i data-lucide="binary" className="w-4 h-4 text-indigo-400"></i>
+                <span className="hidden sm:inline">{useFraction ? 'Formato: a/b' : 'Formato: 0.00'}</span>
+              </button>
+
+              {/* Botón Compartir */}
+              <button
+                onClick={() => setShareModalOpen(true)}
+                className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-lg shadow-indigo-600/25 transition-all transform active:scale-95"
+              >
+                <i data-lucide="share-2" className="w-4 h-4"></i>
+                <span>Compartir</span>
+              </button>
+            </div>
+          </header>
+
+          {/* MAIN CONTENT LAYOUT */}
+          <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* COLUMNA IZQUIERDA: CONFIGURACION DEL MODELO (5 COLS) */}
+            <section className="lg:col-span-5 space-y-6">
+              {/* TARJETA 1: OBJETIVO Y VARIABLES */}
+              <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xl space-y-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-slate-100 flex items-center gap-2">
+                    <i data-lucide="sliders" className="w-5 h-5 text-indigo-400"></i>
+                    <span>Configuración del Modelo</span>
+                  </h2>
+
+                  {/* Toggle MAX / MIN */}
+                  <div className="bg-slate-950 p-1 rounded-xl border border-slate-800 flex items-center">
+                    <button
+                      onClick={() => setProblem(p => ({ ...p, type: 'MAX' }))}
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all ${
+                        problem.type === 'MAX'
+                          ? 'bg-indigo-600 text-white shadow-md'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Maximizar
+                    </button>
+                    <button
+                      onClick={() => setProblem(p => ({ ...p, type: 'MIN' }))}
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition-all ${
+                        problem.type === 'MIN'
+                          ? 'bg-indigo-600 text-white shadow-md'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Minimizar
+                    </button>
+                  </div>
+                </div>
+
+                {/* Variables de Decisión */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span>Variables de Decisión ({problem.variables.length})</span>
+                    <button
+                      onClick={addVariable}
+                      className="text-indigo-400 hover:text-indigo-300 font-medium flex items-center gap-1 hover:underline"
+                    >
+                      <i data-lucide="plus-circle" className="w-3.5 h-3.5"></i>
+                      <span>Agregar variable</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {problem.variables.map((vName, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center gap-1 bg-slate-800 border border-slate-700/80 px-2.5 py-1.5 rounded-xl text-xs"
+                      >
+                        <span className="text-slate-400 text-[10px]">#{idx + 1}</span>
+                        <input
+                          type="text"
+                          value={vName}
+                          onChange={(e) => updateVariableName(idx, e.target.value)}
+                          className="bg-transparent text-slate-200 font-mono font-semibold w-12 focus:outline-none focus:text-indigo-300"
+                        />
+                        {problem.variables.length > 2 && (
+                          <button
+                            onClick={() => removeVariable(idx)}
+                            className="text-slate-500 hover:text-rose-400 ml-1"
+                            title="Eliminar variable"
+                          >
+                            <i data-lucide="x" className="w-3.5 h-3.5"></i>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Función Objetivo Z */}
+                <div className="space-y-2">
+                  <label className="text-xs text-slate-400 flex items-center justify-between">
+                    <span>Función Objetivo (Z)</span>
+                    <span className="font-mono text-indigo-400 font-semibold">
+                      {problem.type} Z = {problem.variables.map((v, i) => `${problem.objective[i] || 0}${v}`).join(' + ')}
+                    </span>
+                  </label>
+
+                  <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-indigo-400 font-mono">Z =</span>
+                    {problem.variables.map((vName, idx) => (
+                      <div key={idx} className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          step="any"
+                          value={problem.objective[idx] ?? 0}
+                          onChange={(e) => updateObjectiveCoeff(idx, e.target.value)}
+                          className="w-16 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-center text-xs font-mono font-bold text-slate-100 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                        />
+                        <span className="text-xs font-mono text-slate-300">{vName}</span>
+                        {idx < problem.variables.length - 1 && <span className="text-slate-500 font-bold">+</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* TARJETA 2: RESTRICCIONES */}
+              <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-bold text-slate-100 flex items-center gap-2">
+                    <i data-lucide="layers" className="w-5 h-5 text-indigo-400"></i>
+                    <span>Restricciones del Sistema</span>
+                  </h2>
+                  <button
+                    onClick={addConstraint}
+                    className="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-400 border border-indigo-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all"
+                  >
+                    <i data-lucide="plus" className="w-3.5 h-3.5"></i>
+                    <span>Agregar</span>
+                  </button>
+                </div>
+
+                {/* Lista de Restricciones */}
+                <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                  {problem.constraints.map((c, rIdx) => (
+                    <div
+                      key={rIdx}
+                      className="bg-slate-950 border border-slate-800/90 rounded-2xl p-3.5 space-y-2 hover:border-slate-700 transition-all"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <input
+                          type="text"
+                          value={c.label || `R${rIdx + 1}`}
+                          onChange={(e) => updateConstraintLabel(rIdx, e.target.value)}
+                          className="bg-transparent text-slate-400 font-medium hover:text-slate-200 focus:text-indigo-300 focus:outline-none w-32"
+                        />
+                        {problem.constraints.length > 1 && (
+                          <button
+                            onClick={() => removeConstraint(rIdx)}
+                            className="text-slate-500 hover:text-rose-400 p-1"
+                            title="Eliminar restricción"
+                          >
+                            <i data-lucide="trash-2" className="w-4 h-4"></i>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {problem.variables.map((vName, cIdx) => (
+                          <div key={cIdx} className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              step="any"
+                              value={c.coeffs[cIdx] ?? 0}
+                              onChange={(e) => updateConstraintCoeff(rIdx, cIdx, e.target.value)}
+                              className="w-14 bg-slate-900 border border-slate-700 rounded-xl px-2 py-1 text-center text-xs font-mono text-slate-100 focus:outline-none focus:border-indigo-500"
+                            />
+                            <span className="text-[11px] font-mono text-slate-400">{vName}</span>
+                            {cIdx < problem.variables.length - 1 && <span className="text-slate-600">+</span>}
+                          </div>
+                        ))}
+
+                        <select
+                          value={c.sign}
+                          onChange={(e) => updateConstraintSign(rIdx, e.target.value)}
+                          className="bg-slate-900 border border-slate-700 text-xs font-mono font-bold text-indigo-400 rounded-xl px-2.5 py-1 focus:outline-none cursor-pointer"
+                        >
+                          <option value="<=">&le;</option>
+                          <option value=">=">&ge;</option>
+                          <option value="=">=</option>
+                        </select>
+
+                        <input
+                          type="number"
+                          step="any"
+                          value={c.rhs ?? 0}
+                          onChange={(e) => updateConstraintRHS(rIdx, e.target.value)}
+                          className="w-16 bg-slate-900 border border-slate-700 rounded-xl px-2 py-1 text-center text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Condición de No Negatividad */}
+                <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 text-slate-300">
+                    <i data-lucide="shield-check" className="w-4 h-4 text-emerald-400"></i>
+                    <span>No negatividad: <span className="font-mono text-slate-400">{problem.variables.join(', ')} &ge; 0</span></span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={problem.nonNegative}
+                      onChange={(e) => setProblem(p => ({ ...p, nonNegative: e.target.checked }))}
+                      className="sr-only peer"
+                    />
+                    <div className="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            {/* COLUMNA DERECHA: RESULTADOS, GRAFICO Y SIMPLEX (7 COLS) */}
+            <section className="lg:col-span-7 space-y-6">
+              {/* TAB BAR HEADER */}
+              <div className="bg-slate-900 border border-slate-800 p-1.5 rounded-2xl flex flex-wrap gap-1 shadow-lg">
+                <button
+                  onClick={() => setActiveTab('summary')}
+                  className={`flex-1 min-w-[120px] py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                    activeTab === 'summary'
+                      ? 'bg-indigo-600 text-white shadow-md'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <i data-lucide="target" className="w-4 h-4"></i>
+                  <span>Solución Óptima</span>
+                </button>
+
+                {problem.variables.length === 2 && (
+                  <button
+                    onClick={() => setActiveTab('graph')}
+                    className={`flex-1 min-w-[120px] py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                      activeTab === 'graph'
+                        ? 'bg-indigo-600 text-white shadow-md'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <i data-lucide="line-chart" className="w-4 h-4"></i>
+                    <span>Método Gráfico 2D</span>
+                  </button>
+                )}
+
+                <button
+                  onClick={() => setActiveTab('steps')}
+                  className={`flex-1 min-w-[120px] py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                    activeTab === 'steps'
+                      ? 'bg-indigo-600 text-white shadow-md'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <i data-lucide="table" className="w-4 h-4"></i>
+                  <span>Simplex Paso a Paso</span>
+                </button>
+              </div>
+
+              {/* CONTENIDO DE PESTAÑAS */}
+
+              {/* 1. RESUMEN Y METRICAS */}
+              {activeTab === 'summary' && (
+                <div className="space-y-6">
+                  {/* Tarjetas KPI de Resultados */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {/* Valor Óptimo Z* */}
+                    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-xl relative overflow-hidden group">
+                      <div className="absolute top-0 right-0 p-4 opacity-10 text-indigo-400 group-hover:scale-110 transition-all">
+                        <i data-lucide="trending-up" className="w-16 h-16"></i>
+                      </div>
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Valor Óptimo (Z*)</span>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-indigo-400 font-mono mt-2">
+                        {simplexResult.status === 'OPTIMAL' || simplexResult.status === 'MULTIPLE'
+                          ? simplexResult.optimalZ?.format(useFraction)
+                          : '--'}
+                      </div>
+                      <span className="text-[11px] text-slate-400 mt-1 block">
+                        {problem.type === 'MAX' ? 'Máxima ganancia' : 'Mínimo costo'}
+                      </span>
+                    </div>
+
+                    {/* Estado de la Solución */}
+                    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-xl">
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Estado</span>
+                      <div className="mt-2">
+                        {simplexResult.status === 'OPTIMAL' && (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            <i data-lucide="check-circle" className="w-4 h-4"></i>
+                            <span>Única Óptima</span>
+                          </span>
+                        )}
+                        {simplexResult.status === 'MULTIPLE' && (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                            <i data-lucide="copy" className="w-4 h-4"></i>
+                            <span>Infinitas Soluciones</span>
+                          </span>
+                        )}
+                        {simplexResult.status === 'INFEASIBLE' && (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                            <i data-lucide="alert-triangle" className="w-4 h-4"></i>
+                            <span>Infactible</span>
+                          </span>
+                        )}
+                        {simplexResult.status === 'UNBOUNDED' && (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                            <i data-lucide="maximize" className="w-4 h-4"></i>
+                            <span>No Acotado</span>
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
+                        {simplexResult.message}
+                      </p>
+                    </div>
+
+                    {/* Total Iteraciones */}
+                    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-xl">
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Iteraciones Simplex</span>
+                      <div className="text-2xl sm:text-3xl font-extrabold text-slate-200 font-mono mt-2">
+                        {simplexResult.history ? simplexResult.history.length : 0}
+                      </div>
+                      <span className="text-[11px] text-slate-400 mt-1 block">Pasos computacionales</span>
+                    </div>
+                  </div>
+
+                  {/* Valores Óptimos de las Variables de Decisión */}
+                  {(simplexResult.status === 'OPTIMAL' || simplexResult.status === 'MULTIPLE') && (
+                    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
+                      <h3 className="font-bold text-slate-100 text-sm flex items-center gap-2">
+                        <i data-lucide="variable" className="w-4 h-4 text-indigo-400"></i>
+                        <span>Valores Óptimos de las Variables de Decisión</span>
+                      </h3>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                        {problem.variables.map((vName, idx) => {
+                          const val = simplexResult.solution[vName] || new Fraction(0);
+                          return (
+                            <div key={idx} className="bg-slate-950 border border-slate-800 p-3.5 rounded-2xl">
+                              <span className="text-xs text-slate-400 font-medium block">{vName}*</span>
+                              <span className="text-lg font-bold text-emerald-400 font-mono mt-1 block">
+                                {val.format(useFraction)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Tabla de Restricciones, Holguras y Precios Sombra */}
+                  {(simplexResult.status === 'OPTIMAL' || simplexResult.status === 'MULTIPLE') && simplexResult.constraintEvaluations && (
+                    <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
+                      <h3 className="font-bold text-slate-100 text-sm flex items-center gap-2">
+                        <i data-lucide="activity" className="w-4 h-4 text-indigo-400"></i>
+                        <span>Análisis de Restricciones y Holguras (Slack / Surplus)</span>
+                      </h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-800 text-slate-400 font-mono">
+                              <th className="pb-3 px-3">Restricción</th>
+                              <th className="pb-3 px-3">Uso Real (LHS)</th>
+                              <th className="pb-3 px-3">Signo</th>
+                              <th className="pb-3 px-3">Límite (RHS)</th>
+                              <th className="pb-3 px-3">Holgura / Exceso</th>
+                              <th className="pb-3 px-3 text-right">Estado</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/60 font-mono">
+                            {simplexResult.constraintEvaluations.map((evalItem, idx) => (
+                              <tr key={idx} className="hover:bg-slate-800/30 text-slate-300">
+                                <td className="py-3 px-3 font-semibold text-slate-200">{evalItem.label}</td>
+                                <td className="py-3 px-3 text-indigo-300">{evalItem.lhs.format(useFraction)}</td>
+                                <td className="py-3 px-3 text-slate-400 font-bold">{evalItem.sign}</td>
+                                <td className="py-3 px-3 text-amber-300">{evalItem.rhs.format(useFraction)}</td>
+                                <td className="py-3 px-3 font-semibold">
+                                  {evalItem.slackOrSurplus.format(useFraction)} ({evalItem.slackType})
+                                </td>
+                                <td className="py-3 px-3 text-right font-sans">
+                                  {evalItem.isBinding ? (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                                      Agotada (Activa)
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+                                      Holgura Disponible
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 2. METODO GRAFICO 2D */}
+              {activeTab === 'graph' && problem.variables.length === 2 && (
+                <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-bold text-slate-100 text-base flex items-center gap-2">
+                        <i data-lucide="line-chart" className="w-5 h-5 text-indigo-400"></i>
+                        <span>Visualización de la Región Factible (2D)</span>
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Arrastra para mover la vista, rueda del ratón para zoom, y pasa el cursor sobre los vértices para inspeccionar.
+                      </p>
+                    </div>
+                  </div>
+
+                  <CanvasGraphicalView
+                    problem={problem}
+                    simplexResult={simplexResult}
+                    geomData={geomData}
+                    useFraction={useFraction}
+                  />
+                </div>
+              )}
+
+              {/* 3. SIMPLEX PASO A PASO */}
+              {activeTab === 'steps' && (
+                <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-4">
+                  <h3 className="font-bold text-slate-100 text-base flex items-center gap-2">
+                    <i data-lucide="layers" className="w-5 h-5 text-indigo-400"></i>
+                    <span>Tablas del Método Simplex (Dos Fases)</span>
+                  </h3>
+                  <SimplexStepsView
+                    simplexResult={simplexResult}
+                    useFraction={useFraction}
+                  />
+                </div>
+              )}
+            </section>
+          </main>
+
+          {/* FOOTER */}
+          <footer className="border-t border-slate-800/80 mt-12 py-6 px-4 text-center text-xs text-slate-500">
+            <p>LinearFlow &copy; 2026 — Calculadora y Solvador Interactivo de Programación Lineal</p>
+          </footer>
+
+          {/* MODAL DE COMPARTIR */}
+          <ShareModal
+            isOpen={shareModalOpen}
+            onClose={() => setShareModalOpen(false)}
+            url={window.location.href}
+            onCopy={handleCopyShareUrl}
+          />
+
+          {/* TOAST DE NOTIFICACION */}
+          <Toast message={toastMessage} show={showToast} />
+        </div>
+      );
+    }
+
+    // Montar Aplicación React
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
